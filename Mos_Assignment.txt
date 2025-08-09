@@ -1,0 +1,249 @@
+#!/bin/bash
+
+# --- Insight 1: Most Frequent Words in SMS Messages ---
+awk -F'\t' '{for(i=1;i<=split($2,w," ");i++) print w[i]}' sms_clean.txt | \
+sort | uniq -c | sort -nr | head -10 > top_words.txt
+
+awk '{print $2, $1}' top_words.txt > top_words_plot.dat
+
+gnuplot -persist <<EOF
+set terminal pngcairo size 800,600 enhanced font 'Verdana,10'
+set output 'top_words.png'
+set title 'Top 10 Most Frequent Words'
+set boxwidth 0.5
+set style fill solid
+set xlabel 'Word'
+set ylabel 'Frequency'
+set grid ytics
+set xtics rotate by -45 offset 0,-2
+plot 'top_words_plot.dat' using 2:xticlabels(1) with boxes lc rgb '#1f77b4' notitle
+EOF
+xdg-open top_words.png
+
+
+# --- Insight 2: Spam vs Ham Distribution ---
+cut -f1 sms_clean.txt | sort | uniq -c > spam_ham_counts.txt
+
+awk '{print $2, $1}' spam_ham_counts.txt > spam_ham_plot.dat
+
+gnuplot -persist <<EOF
+set terminal pngcairo size 600,400 enhanced font 'Verdana,10'
+set output 'spam_vs_ham.png'
+set title 'Spam vs Ham Message Counts'
+set style data histograms
+set style fill solid 1.0 border -1
+set boxwidth 0.5
+set ylabel 'Count'
+set xlabel 'Label'
+set grid ytics
+plot 'spam_ham_plot.dat' using 2:xtic(1) title 'Count'
+EOF
+xdg-open spam_vs_ham.png
+
+
+# --- Insight 3: Message Length Distribution for Ham vs Spam ---
+awk -F'\t' '{print $1,length($2)}' sms_clean.txt | grep '^spam' > spam_lengths.dat
+awk -F'\t' '{print $1,length($2)}' sms_clean.txt | grep '^ham' > ham_lengths.dat
+
+bin_width=10
+awk -v bw=$bin_width '{bin=int($2/bw)*bw; count[bin]++} END{for (b in count) print b, count[b]}' spam_lengths.dat | sort -n > spam_binned.dat
+awk -v bw=$bin_width '{bin=int($2/bw)*bw; count[bin]++} END{for (b in count) print b, count[b]}' ham_lengths.dat | sort -n > ham_binned.dat
+
+gnuplot -persist <<EOF
+set terminal pngcairo size 800,600 enhanced font 'Verdana,10'
+set output 'sms_length_distribution.png'
+set title 'SMS Message Length Distribution: Spam vs Ham'
+set xlabel 'Message Length (chars)'
+set ylabel 'Frequency'
+set grid ytics
+set style fill solid 0.5
+set boxwidth 0.9
+plot 'spam_binned.dat' using 1:2 with boxes lc rgb 'red' title 'Spam', \
+     'ham_binned.dat' using 1:2 with boxes lc rgb 'blue' title 'Ham'
+EOF
+xdg-open sms_length_distribution.png
+
+
+# --- Insight 4: Average Message Length for Ham and Spam ---
+awk -F'\t' '{sum[$1]+=length($2); count[$1]++} END{for (l in sum) print l, sum[l]/count[l]}' sms_clean.txt > avg_lengths.csv
+
+gnuplot -persist <<EOF
+set terminal pngcairo size 600,400 enhanced font 'Verdana,10'
+set output 'avg_message_lengths.png'
+set title 'Average SMS Message Length by Label'
+set style data histograms
+set style fill solid 1.0 border -1
+set boxwidth 0.5
+set ylabel 'Average Length (chars)'
+set xlabel 'Label'
+set grid ytics
+plot 'avg_lengths.csv' using 2:xtic(1) title 'Average Length'
+EOF
+xdg-open avg_message_lengths.png
+
+
+# --- Insight 5: Most Frequent Spam Words ---
+awk -F'\t' '$1=="spam" {for(i=1;i<=split($2,w," ");i++) print w[i]}' sms_clean.txt | \
+sort | uniq -c | sort -nr | head -10 > top_spam_words.txt
+
+awk '{print $2, $1}' top_spam_words.txt > top_spam_words_plot.dat
+
+gnuplot -persist <<EOF
+set terminal pngcairo size 800,600 enhanced font 'Verdana,10'
+set output 'top_spam_words.png'
+set title 'Top 10 Most Frequent Spam Words'
+set boxwidth 0.5
+set style fill solid
+set xlabel 'Word'
+set ylabel 'Frequency'
+set grid ytics
+set xtics rotate by -45 offset 0,-2
+plot 'top_spam_words_plot.dat' using 2:xticlabels(1) with boxes lc rgb '#ff4500' notitle
+EOF
+xdg-open top_spam_words.png
+
+
+# --- Insight 6: Proportion of Messages Containing Numbers vs Not ---
+awk -F'\t' '{if($2 ~ /[0-9]/) n["With_Numbers"]++; else n["Without_Numbers"]++} END{for(k in n) print k, n[k]}' sms_clean.txt > numbers_presence.dat
+
+gnuplot -persist <<EOF
+set terminal pngcairo size 600,400 enhanced font 'Verdana,10'
+set output 'numbers_presence.png'
+set style data histograms
+set style fill solid 1.0 border -1
+set boxwidth 0.5
+set title "Messages Containing Numbers vs Not"
+set xlabel "Category"
+set ylabel "Count"
+set grid ytics
+set xtics rotate by 0
+plot 'numbers_presence.dat' using 2:xtic(1) title 'Count'
+EOF
+xdg-open numbers_presence.png
+
+
+# --- Insight 7: Average Number of Words per SMS by Label (Spam vs Ham) ---
+awk -F'\t' '{wc=split($2,w," "); sum[$1]+=wc; c[$1]++} END{for(l in sum) print l, sum[l]/c[l]}' sms_clean.txt > avg_words_per_label.dat
+
+gnuplot -persist <<EOF
+set terminal pngcairo size 600,400 enhanced font 'Verdana,10'
+set output 'avg_words_per_label.png'
+set title 'Average Word Count per SMS by Label'
+set style data histograms
+set style fill solid 1.0 border -1
+set boxwidth 0.5
+set ylabel 'Average Words'
+set xlabel 'Label'
+set grid ytics
+plot 'avg_words_per_label.dat' using 2:xtic(1) title 'Avg Words'
+EOF
+xdg-open avg_words_per_label.png
+
+
+# --- Insight 8: SMS Length Distribution (Separate files for spam and ham) ---
+# Already created spam_lengths.dat and ham_lengths.dat earlier
+# Used binned files spam_binned.dat and ham_binned.dat for plotting
+
+
+# --- Insight 9: Proportion of Messages Containing URLs in Spam vs Ham ---
+awk -F'\t' '{if($2 ~ /http[s]?:\/\//) url[$1]++} END{for(l in url) print l, url[l]}' sms_clean.txt > url_proportions.dat
+
+gnuplot -persist <<EOF
+set terminal pngcairo size 600,400 enhanced font 'Verdana,10'
+set output 'url_proportions.png'
+set style data histograms
+set style fill solid 1.0 border -1
+set boxwidth 0.5
+set title 'Messages Containing URLs (Spam vs Ham)'
+set xlabel 'Label'
+set ylabel 'Count'
+set grid ytics
+plot 'url_proportions.dat' using 2:xtic(1) title 'URL Count'
+EOF
+xdg-open url_proportions.png
+
+
+# --- Insight 10: Scatter Plot of Message Length vs Word Count ---
+awk -F'\t' '{print $1,length($2),split($2,w," ")}' sms_clean.txt > length_vs_words.dat
+
+gnuplot -persist <<EOF
+set terminal pngcairo size 800,600 enhanced font 'Verdana,10'
+set output 'length_vs_words_scatter.png'
+set title 'Message Length vs Word Count (Spam vs Ham)'
+set xlabel 'Message Length (chars)'
+set ylabel 'Word Count'
+set grid
+set key outside
+
+plot 'length_vs_words.dat' using (\$1 eq "ham" ? \$2 : 1/0):3 with points pt 7 ps 1 lc rgb 'blue' title 'Ham', \
+     '' using (\$1 eq "spam" ? \$2 : 1/0):3 with points pt 7 ps 1 lc rgb 'red' title 'Spam'
+EOF
+xdg-open length_vs_words_scatter.png
+
+
+# --- Insight 11: Distribution of Short, Medium, and Long Messages in Spam vs Ham ---
+awk -F'\t' '{
+    l=length($2);
+    if(l<50) c="Short";
+    else if(l<=150) c="Medium";
+    else c="Long";
+    count[c","$1]++
+} END {
+    for(k in count) print k, count[k]
+}' sms_clean.txt > length_category_table.dat
+
+# Prepare data in the format required for gnuplot stacked histogram:
+awk '
+BEGIN {
+    print "Category Ham Spam"
+    cats["Short"]; cats["Medium"]; cats["Long"]
+}
+{
+    split($1, a, ",")
+    cat = a[1]
+    lab = a[2]
+    val = $2
+    data[cat][lab] = val
+}
+END {
+    for (c in cats) {
+        printf "%s ", c
+        printf "%d ", data[c]["Ham"]+0
+        printf "%d\n", data[c]["Spam"]+0
+    }
+}' length_category_table.dat > length_category_processed.dat
+
+gnuplot -persist <<EOF
+set terminal pngcairo size 800,600 enhanced font 'Verdana,10'
+set output 'length_category_stacked.png'
+set title 'Distribution of Message Length Categories by Label'
+set style data histogram
+set style histogram rowstacked
+set style fill solid 1.0 border -1
+set boxwidth 0.6
+set ylabel 'Count'
+set xlabel 'Message Length Category'
+set grid ytics
+set key outside
+set xtics rotate by -45
+plot 'length_category_processed.dat' using 2:xtic(1) title 'Ham', '' using 3 title 'Spam'
+EOF
+xdg-open length_category_stacked.png
+
+
+# --- Insight 12: Trend of Average Message Length Over Message Index ---
+awk -F'\t' 'NR<=20 {sum+=length($2); print NR, sum/NR}' sms_clean.txt > running_avg_length.dat
+
+gnuplot -persist <<EOF
+set terminal pngcairo size 800,600 enhanced font 'Verdana,10'
+set output 'running_avg_length.png'
+set title 'Running Average SMS Length Over Messages'
+set xlabel 'Message Index'
+set ylabel 'Average Length (chars)'
+set grid
+plot 'running_avg_length.dat' using 1:2 with lines lw 2 lc rgb '#2ca02c' title 'Running Avg Length'
+EOF
+xdg-open running_avg_length.png
+
+echo "All insights processed and plots generated."
+
